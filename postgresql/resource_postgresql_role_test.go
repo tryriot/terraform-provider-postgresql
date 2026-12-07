@@ -49,6 +49,7 @@ func TestAccPostgresqlRole_Basic(t *testing.T) {
 					resource.TestCheckResourceAttr("postgresql_role.role_with_defaults", "statement_timeout", "0"),
 					resource.TestCheckResourceAttr("postgresql_role.role_with_defaults", "idle_in_transaction_session_timeout", "0"),
 					resource.TestCheckResourceAttr("postgresql_role.role_with_defaults", "transaction_timeout", "0"),
+					resource.TestCheckResourceAttr("postgresql_role.role_with_defaults", "tcp_user_timeout", "0"),
 					resource.TestCheckResourceAttr("postgresql_role.role_with_defaults", "log_statement", ""),
 					resource.TestCheckResourceAttr("postgresql_role.role_with_defaults", "assume_role", ""),
 
@@ -720,6 +721,60 @@ func TestReadTransactionTimeout(t *testing.T) {
 			}
 			if got != c.expected {
 				t.Fatalf("readTransactionTimeout() = %d, expected %d", got, c.expected)
+			}
+		})
+	}
+}
+
+func TestAccPostgresqlRole_TCPUserTimeout(t *testing.T) {
+	configWith := `
+resource "postgresql_role" "tcp_user_timeout_role" {
+  name             = "tcp_user_timeout_role"
+  login            = true
+  tcp_user_timeout = 60000
+}
+`
+	configWithout := `
+resource "postgresql_role" "tcp_user_timeout_role" {
+  name  = "tcp_user_timeout_role"
+  login = true
+}
+`
+	resource.Test(t, resource.TestCase{
+		PreCheck:     func() { testAccPreCheck(t) },
+		Providers:    testAccProviders,
+		CheckDestroy: testAccCheckPostgresqlRoleDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: configWith,
+				Check:  resource.TestCheckResourceAttr("postgresql_role.tcp_user_timeout_role", "tcp_user_timeout", "60000"),
+			},
+			{
+				Config: configWithout,
+				Check:  resource.TestCheckResourceAttr("postgresql_role.tcp_user_timeout_role", "tcp_user_timeout", "0"),
+			},
+		},
+	})
+}
+
+func TestReadTCPUserTimeout(t *testing.T) {
+	cases := []struct {
+		name       string
+		roleConfig pq.ByteaArray
+		expected   int
+	}{
+		{"unset", nil, 0},
+		{"set", pq.ByteaArray{[]byte("statement_timeout=60000"), []byte("tcp_user_timeout=60000")}, 60000},
+		{"other timeouts only", pq.ByteaArray{[]byte("transaction_timeout=300000")}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := readTCPUserTimeout(c.roleConfig)
+			if err != nil {
+				t.Fatalf("readTCPUserTimeout() returned error: %v", err)
+			}
+			if got != c.expected {
+				t.Fatalf("readTCPUserTimeout() = %d, expected %d", got, c.expected)
 			}
 		})
 	}

@@ -170,6 +170,8 @@ resource "postgresql_role" "app_user" {
 
 * `transaction_timeout` - (Optional) Defines [`transaction_timeout`](https://www.postgresql.org/docs/current/runtime-config-client.html#GUC-TRANSACTION-TIMEOUT) setting for this role, in milliseconds, which terminates any session whose transaction stays open longer than this. Unlike `idle_in_transaction_session_timeout`, statements run inside the transaction do not reset it. Requires PostgreSQL 17+.
 
+* `tcp_user_timeout` - (Optional) Defines [`tcp_user_timeout`](https://www.postgresql.org/docs/current/runtime-config-connection.html#GUC-TCP-USER-TIMEOUT) setting for this role, in milliseconds: how long data sent to the client may stay unacknowledged before the server closes the connection. A session blocked sending results to a client that went away ignores `statement_timeout` and `transaction_timeout` until the operating system gives up on the connection; this setting bounds that wait. Only takes effect on servers that support `TCP_USER_TIMEOUT` (Linux).
+
 * `log_statement` - (Optional) Defines [`log_statement`](https://www.postgresql.org/docs/current/runtime-config-logging.html#GUC-LOG-STATEMENT) setting for this role: one of `none`, `ddl`, `mod` or `all`. Leave it unset to inherit the server setting. Setting it requires superuser, or `SET` privilege on the `log_statement` parameter (PostgreSQL 15+).
 
 * `assume_role` - (Optional) Defines the role to switch to at login via [`SET ROLE`](https://www.postgresql.org/docs/current/sql-set-role.html).
