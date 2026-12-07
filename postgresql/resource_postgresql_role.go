@@ -38,6 +38,7 @@ const (
 	roleSearchPathAttr                      = "search_path"
 	roleStatementTimeoutAttr                = "statement_timeout"
 	roleTransactionTimeoutAttr              = "transaction_timeout"
+	roleTCPUserTimeoutAttr                  = "tcp_user_timeout"
 	roleLogStatementAttr                    = "log_statement"
 	roleAssumeRoleAttr                      = "assume_role"
 
@@ -194,6 +195,12 @@ func resourcePostgreSQLRole() *schema.Resource {
 				Type:         schema.TypeInt,
 				Optional:     true,
 				Description:  "Terminate any session with a transaction open for longer than the specified number of milliseconds",
+				ValidateFunc: validation.IntAtLeast(0),
+			},
+			roleTCPUserTimeoutAttr: {
+				Type:         schema.TypeInt,
+				Optional:     true,
+				Description:  "Close the connection when data sent to the client stays unacknowledged for longer than the specified number of milliseconds",
 				ValidateFunc: validation.IntAtLeast(0),
 			},
 			roleLogStatementAttr: {
@@ -384,6 +391,10 @@ func resourcePostgreSQLRoleCreate(db *DBConnection, d *schema.ResourceData) erro
 		return err
 	}
 
+	if err = setTCPUserTimeout(txn, d); err != nil {
+		return err
+	}
+
 	if err = setLogStatement(txn, d); err != nil {
 		return err
 	}
@@ -559,6 +570,13 @@ func resourcePostgreSQLRoleReadImpl(db *DBConnection, d *schema.ResourceData) er
 	}
 
 	d.Set(roleTransactionTimeoutAttr, transactionTimeout)
+
+	tcpUserTimeout, err := readTCPUserTimeout(roleConfig)
+	if err != nil {
+		return err
+	}
+
+	d.Set(roleTCPUserTimeoutAttr, tcpUserTimeout)
 	d.Set(roleLogStatementAttr, readLogStatement(roleConfig))
 
 	d.SetId(roleName)
@@ -632,6 +650,22 @@ func readTransactionTimeout(roleConfig pq.ByteaArray) (int, error) {
 			res, err := strconv.Atoi(value)
 			if err != nil {
 				return -1, fmt.Errorf("error reading transaction_timeout: %w", err)
+			}
+			return res, nil
+		}
+	}
+	return 0, nil
+}
+
+// readTCPUserTimeout searches for a tcp_user_timeout entry in the rolconfig array.
+// In case no such value is present, it returns 0.
+func readTCPUserTimeout(roleConfig pq.ByteaArray) (int, error) {
+	for _, v := range roleConfig {
+		config := string(v)
+		if value, ok := strings.CutPrefix(config, roleTCPUserTimeoutAttr+"="); ok {
+			res, err := strconv.Atoi(value)
+			if err != nil {
+				return -1, fmt.Errorf("error reading tcp_user_timeout: %w", err)
 			}
 			return res, nil
 		}
@@ -804,6 +838,10 @@ func resourcePostgreSQLRoleUpdate(db *DBConnection, d *schema.ResourceData) erro
 	}
 
 	if err = setTransactionTimeout(txn, d); err != nil {
+		return err
+	}
+
+	if err = setTCPUserTimeout(txn, d); err != nil {
 		return err
 	}
 
@@ -1205,6 +1243,31 @@ func setTransactionTimeout(txn *sql.Tx, d *schema.ResourceData) error {
 		)
 		if _, err := txn.Exec(sql); err != nil {
 			return fmt.Errorf("could not reset transaction_timeout for %s: %w", roleName, err)
+		}
+	}
+	return nil
+}
+
+func setTCPUserTimeout(txn *sql.Tx, d *schema.ResourceData) error {
+	if !d.HasChange(roleTCPUserTimeoutAttr) {
+		return nil
+	}
+
+	roleName := d.Get(roleNameAttr).(string)
+	tcpUserTimeout := d.Get(roleTCPUserTimeoutAttr).(int)
+	if tcpUserTimeout != 0 {
+		sql := fmt.Sprintf(
+			"ALTER ROLE %s SET tcp_user_timeout TO %d", pq.QuoteIdentifier(roleName), tcpUserTimeout,
+		)
+		if _, err := txn.Exec(sql); err != nil {
+			return fmt.Errorf("could not set tcp_user_timeout %d for %s: %w", tcpUserTimeout, roleName, err)
+		}
+	} else {
+		sql := fmt.Sprintf(
+			"ALTER ROLE %s RESET tcp_user_timeout", pq.QuoteIdentifier(roleName),
+		)
+		if _, err := txn.Exec(sql); err != nil {
+			return fmt.Errorf("could not reset tcp_user_timeout for %s: %w", roleName, err)
 		}
 	}
 	return nil
